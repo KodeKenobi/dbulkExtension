@@ -1,0 +1,23 @@
+{
+  "manifest_version": 3,
+  "name": "Web Page Translator to English",
+  "version": "1.0.0",
+  "description": "Translates visible text on web pages to English.",
+  "action": {
+    "default_title": "Translate This Page",
+    "default_popup": "popup.html"
+  },
+  "permissions": ["storage", "tabs", "webRequest", "windows"],
+  "host_permissions": ["https://*/*", "http://*/*"],
+  "background": {
+    "service_worker": "background.js"
+  },
+  "content_scripts": [
+    {
+      "matches": ["https://*/*", "http://*/*"],
+      "js": ["content.js"],
+      "run_at": "document_idle"
+    }
+  ],
+  "options_page": "options.html"
+}

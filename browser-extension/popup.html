@@ -1,0 +1,637 @@
+<!doctype html>
+<html lang="en">
+
+<head>
+    <meta charset="utf-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1" />
+    <title>CRM API Debugger</title>
+    <style>
+        * {
+            box-sizing: border-box;
+        }
+
+        body {
+            width: 540px;
+            margin: 0;
+            padding: 10px;
+            font-family: "Segoe UI", Tahoma, sans-serif;
+            background: #f6f8fc;
+            color: #1f2a37;
+        }
+
+        .panel {
+            background: #fff;
+            border: 1px solid #d9dee8;
+            border-radius: 10px;
+            padding: 10px;
+            margin-bottom: 10px;
+        }
+
+        .title {
+            display: flex;
+            justify-content: space-between;
+            align-items: center;
+            gap: 8px;
+        }
+
+        .title h1 {
+            margin: 0;
+            font-size: 15px;
+        }
+
+        .toolbar {
+            display: grid;
+            grid-template-columns: repeat(4, minmax(0, 1fr));
+            gap: 8px;
+            margin-top: 10px;
+        }
+
+        .toolbar-quick {
+            display: grid;
+            grid-template-columns: repeat(6, minmax(0, 1fr));
+            gap: 8px;
+            margin-top: 8px;
+        }
+
+        .toolbar input,
+        .toolbar select,
+        .toolbar button,
+        .toolbar-quick button {
+            width: 100%;
+            padding: 7px 8px;
+            border: 1px solid #c9d2e1;
+            border-radius: 7px;
+            font-size: 12px;
+            background: #fff;
+        }
+
+        .toolbar button,
+        .toolbar-quick button {
+            background: #0455bf;
+            color: #fff;
+            border: none;
+            cursor: pointer;
+            font-weight: 600;
+        }
+
+        .toolbar button.secondary,
+        .toolbar-quick button.secondary {
+            background: #5b6472;
+        }
+
+        .toolbar button.danger {
+            background: #b91c1c;
+        }
+
+        .toolbar button.success,
+        .toolbar-quick button.success {
+            background: #0b7a37;
+        }
+
+        .meta {
+            margin-top: 8px;
+            font-size: 12px;
+            color: #4b5563;
+        }
+
+        .search-hits-panel {
+            margin-top: 8px;
+            border: 1px solid #d9dee8;
+            border-radius: 8px;
+            background: #f8fbff;
+            padding: 8px;
+        }
+
+        .search-hits-title {
+            font-size: 12px;
+            font-weight: 700;
+            color: #1f2a37;
+            margin-bottom: 6px;
+        }
+
+        .search-hit-row {
+            display: grid;
+            grid-template-columns: 180px 1fr auto;
+            gap: 8px;
+            align-items: center;
+            border-top: 1px solid #e5e9f2;
+            padding: 6px 0;
+            font-size: 11px;
+        }
+
+        .search-hit-row:first-child {
+            border-top: none;
+            padding-top: 0;
+        }
+
+        .search-hit-meta {
+            color: #334155;
+            white-space: nowrap;
+            overflow: hidden;
+            text-overflow: ellipsis;
+        }
+
+        .search-hit-snippet {
+            color: #1f2a37;
+            overflow: hidden;
+            text-overflow: ellipsis;
+            white-space: nowrap;
+        }
+
+        .search-hit-open {
+            border: 1px solid #c9d2e1;
+            border-radius: 6px;
+            background: #fff;
+            color: #1f2a37;
+            padding: 3px 8px;
+            cursor: pointer;
+            font-size: 11px;
+        }
+
+        .table-wrap {
+            max-height: 360px;
+            overflow: auto;
+            border: 1px solid #d9dee8;
+            border-radius: 8px;
+        }
+
+        .group-wrap {
+            max-height: 170px;
+            overflow: auto;
+            border: 1px solid #d9dee8;
+            border-radius: 8px;
+            margin-top: 8px;
+        }
+
+        .focus-wrap {
+            margin-top: 8px;
+            padding: 8px;
+            border: 1px solid #d9dee8;
+            border-radius: 8px;
+            background: #f9fbff;
+            font-size: 12px;
+            color: #334155;
+        }
+
+        .focus-wrap button {
+            border: 1px solid #c9d2e1;
+            border-radius: 6px;
+            padding: 3px 8px;
+            margin-left: 8px;
+            background: #fff;
+            cursor: pointer;
+            font-size: 11px;
+        }
+
+        .pin-wrap {
+            margin-top: 8px;
+            display: flex;
+            flex-wrap: wrap;
+            gap: 6px;
+        }
+
+        .pin-chip {
+            border: 1px solid #c9d2e1;
+            border-radius: 999px;
+            padding: 4px 8px;
+            background: #fff;
+            font-size: 11px;
+            cursor: pointer;
+            max-width: 280px;
+            overflow: hidden;
+            text-overflow: ellipsis;
+            white-space: nowrap;
+        }
+
+        .group-actions {
+            white-space: nowrap;
+        }
+
+        .group-actions button {
+            border: 1px solid #c9d2e1;
+            border-radius: 6px;
+            background: #fff;
+            color: #1f2a37;
+            padding: 2px 6px;
+            font-size: 11px;
+            cursor: pointer;
+            margin-right: 4px;
+        }
+
+        table {
+            width: 100%;
+            border-collapse: collapse;
+            font-size: 11px;
+        }
+
+        thead th {
+            position: sticky;
+            top: 0;
+            background: #eef3fb;
+            border-bottom: 1px solid #d9dee8;
+            text-align: left;
+            padding: 6px;
+        }
+
+        tbody td {
+            border-bottom: 1px solid #eef1f6;
+            padding: 6px;
+            vertical-align: top;
+        }
+
+        tbody tr.clickable {
+            cursor: pointer;
+        }
+
+        tbody tr.clickable:hover {
+            background: #f5f8ff;
+        }
+
+        tbody tr.row-selected,
+        tbody tr.row-selected:hover {
+            background: #deebff;
+        }
+
+        .code-fail {
+            color: #b91c1c;
+            font-weight: 700;
+        }
+
+        .code-ok {
+            color: #0b7a37;
+        }
+
+        .search-hit {
+            color: #0b7a37;
+            font-weight: 700;
+        }
+
+        .url {
+            max-width: 280px;
+            overflow: hidden;
+            text-overflow: ellipsis;
+            white-space: nowrap;
+        }
+
+        .group-url {
+            max-width: 260px;
+            overflow: hidden;
+            text-overflow: ellipsis;
+            white-space: nowrap;
+        }
+
+        .group-url-clickable {
+            cursor: pointer;
+            color: #0a4f9e;
+            text-decoration: underline;
+            text-underline-offset: 2px;
+        }
+
+        .group-url-clickable:hover {
+            color: #083b75;
+        }
+
+        .match-hint {
+            color: #334155;
+            font-size: 10px;
+            max-width: 220px;
+            overflow: hidden;
+            text-overflow: ellipsis;
+            white-space: nowrap;
+        }
+
+        .empty {
+            padding: 14px;
+            text-align: center;
+            color: #6b7280;
+            font-size: 12px;
+        }
+
+        .details-panel {
+            border: 1px solid #d9dee8;
+            border-radius: 8px;
+            margin-top: 8px;
+            background: #fbfcff;
+            max-height: 420px;
+            overflow: auto;
+        }
+
+        .details-head {
+            display: flex;
+            justify-content: space-between;
+            align-items: center;
+            gap: 8px;
+            padding: 8px;
+            border-bottom: 1px solid #e5e9f2;
+        }
+
+        .details-title {
+            font-size: 12px;
+            font-weight: 600;
+            color: #1f2a37;
+        }
+
+        .details-actions {
+            display: flex;
+            gap: 6px;
+        }
+
+        .details-actions button {
+            border: 1px solid #c9d2e1;
+            border-radius: 6px;
+            padding: 4px 8px;
+            background: #fff;
+            color: #1f2a37;
+            cursor: pointer;
+            font-size: 11px;
+        }
+
+        .details-json {
+            margin: 0;
+            padding: 8px;
+            overflow: auto;
+            font-size: 11px;
+            line-height: 1.4;
+            white-space: pre-wrap;
+            word-break: break-word;
+            font-family: Consolas, Monaco, monospace;
+        }
+
+        .details-body {
+            padding: 8px;
+        }
+
+        .details-grid {
+            display: grid;
+            grid-template-columns: repeat(2, minmax(0, 1fr));
+            gap: 8px;
+            margin-bottom: 8px;
+        }
+
+        .details-card,
+        .details-section {
+            border: 1px solid #e5e9f2;
+            border-radius: 8px;
+            background: #fff;
+        }
+
+        .details-card {
+            padding: 8px;
+        }
+
+        .details-card-label,
+        .details-section-label {
+            display: block;
+            margin-bottom: 4px;
+            font-size: 10px;
+            font-weight: 700;
+            color: #64748b;
+            text-transform: uppercase;
+            letter-spacing: 0.04em;
+        }
+
+        .details-card-value {
+            font-size: 11px;
+            line-height: 1.4;
+            word-break: break-word;
+        }
+
+        .details-section {
+            margin-top: 8px;
+        }
+
+        .details-section pre {
+            margin: 0;
+            padding: 8px;
+            max-height: 180px;
+            overflow: auto;
+        }
+
+        .detach-btn {
+            background: none;
+            border: 1px solid #c9d2e1;
+            border-radius: 6px;
+            padding: 3px 8px;
+            font-size: 11px;
+            cursor: pointer;
+            color: #4b5563;
+            white-space: nowrap;
+        }
+
+        .detach-btn:hover {
+            background: #eef3fb;
+        }
+
+        body.detached {
+            width: auto;
+            min-width: 960px;
+        }
+
+        body.detached .table-wrap {
+            max-height: calc(100vh - 360px);
+        }
+
+        #autoRefreshIndicator {
+            display: none;
+            font-size: 11px;
+            color: #0b7a37;
+            margin-left: 8px;
+        }
+
+        body.detached #autoRefreshIndicator {
+            display: inline;
+        }
+    </style>
+</head>
+
+<body>
+    <section class="panel">
+        <div class="title">
+            <h1>Web Translator</h1>
+        </div>
+        <div class="toolbar">
+            <button id="translateBtn">Translate This Page</button>
+            <button id="settingsBtn" class="secondary">Settings</button>
+            <div></div>
+            <div></div>
+        </div>
+        <div id="translateStatus" class="meta"></div>
+    </section>
+
+    <section class="panel">
+        <div class="title">
+            <h1>CRM API Debugger</h1>
+            <span style="display:flex;align-items:center;gap:8px;">
+                <span id="tabHost" class="meta"></span>
+                <span id="autoRefreshIndicator">&#x21BB; live</span>
+                <button class="detach-btn" id="detachBtn" title="Open in separate window">&#x2197; Pop out</button>
+            </span>
+        </div>
+
+        <div class="toolbar">
+            <select id="statusPreset">
+                <option value="all" selected>All</option>
+                <option value="errors">Errors</option>
+                <option value="4xx">4xx</option>
+                <option value="5xx">5xx</option>
+                <option value="4xx5xx">4xx + 5xx</option>
+            </select>
+
+            <select id="methodFilter">
+                <option value="ALL">All Methods</option>
+                <option value="GET">GET</option>
+                <option value="POST">POST</option>
+                <option value="PUT">PUT</option>
+                <option value="PATCH">PATCH</option>
+                <option value="DELETE">DELETE</option>
+            </select>
+
+            <input id="domainInclude" type="text" placeholder="Include domains" />
+            <input id="domainExclude" type="text" placeholder="Exclude domains" />
+
+            <input id="search" type="text" placeholder="Search URL/method/status/error/response" />
+            <select id="limit">
+                <option value="100">100 rows</option>
+                <option value="200">200 rows</option>
+                <option value="500">500 rows</option>
+                <option value="1000">1000 rows</option>
+            </select>
+
+            <button id="refreshBtn">Reload Page</button>
+            <button id="pauseBtn" class="secondary">Pause</button>
+
+            <button id="xhrFetchOnlyBtn" class="secondary">XHR and Fetch</button>
+            <button id="telemetryPresetBtn" class="secondary">Hide Telemetry</button>
+            <button id="businessTrafficBtn" class="success">Business Traffic Only</button>
+            <button id="clearBtn" class="danger">Clear</button>
+            <button id="settingsBtnApi" class="secondary">Settings</button>
+        </div>
+
+        <div class="toolbar-quick">
+            <button id="preset404Btn" class="secondary">Only 404</button>
+            <button id="preset5xxBtn" class="secondary">Only 5xx</button>
+            <button id="presetErrorsBtn" class="secondary">Errors</button>
+            <button id="exportJsonBtn">Export JSON</button>
+            <button id="exportCsvBtn">Export CSV</button>
+            <button id="clearBusinessBtn" class="secondary">Show All</button>
+        </div>
+
+        <div id="summary" class="meta"></div>
+
+        <div id="searchHitsPanel" class="search-hits-panel" style="display:none;">
+            <div id="searchHitsTitle" class="search-hits-title">Search Hits</div>
+            <div id="searchHitsRows"></div>
+        </div>
+
+        <div class="focus-wrap">
+            <span id="focusText">Focus: none</span>
+            <button id="clearFocusBtn" type="button">Clear Focus</button>
+            <div id="pinnedWrap" class="pin-wrap"></div>
+            <div class="meta">Tip: focusing an endpoint clears search and status filters so matches are visible.</div>
+        </div>
+
+        <div class="group-wrap">
+            <table>
+                <thead>
+                    <tr>
+                        <th>Endpoint Pattern</th>
+                        <th>Calls</th>
+                        <th>Fail</th>
+                        <th>Rate</th>
+                        <th>Avg ms</th>
+                        <th>Actions</th>
+                    </tr>
+                </thead>
+                <tbody id="groupRows"></tbody>
+            </table>
+            <div id="groupEmptyState" class="empty" style="display:none">No endpoint groups.</div>
+        </div>
+    </section>
+
+    <section class="panel">
+        <div id="detailsPanel" class="details-panel" style="display:none;">
+            <div class="details-head">
+                <span id="detailsTitle" class="details-title">Request details</span>
+                <div class="details-actions">
+                    <button id="copyDetailsBtn" type="button">Copy Full JSON</button>
+                    <button id="closeDetailsBtn" type="button">Close</button>
+                </div>
+            </div>
+            <div class="details-body">
+                <div class="details-grid">
+                    <div class="details-card">
+                        <span class="details-card-label">Endpoint</span>
+                        <div id="detailsEndpoint" class="details-card-value"></div>
+                    </div>
+                    <div class="details-card">
+                        <span class="details-card-label">URL</span>
+                        <div id="detailsUrl" class="details-card-value"></div>
+                    </div>
+                    <div class="details-card">
+                        <span class="details-card-label">Method</span>
+                        <div id="detailsMethod" class="details-card-value"></div>
+                    </div>
+                    <div class="details-card">
+                        <span class="details-card-label">Status / Duration</span>
+                        <div id="detailsStatus" class="details-card-value"></div>
+                    </div>
+                    <div class="details-card">
+                        <span class="details-card-label">Initiator</span>
+                        <div id="detailsInitiator" class="details-card-value"></div>
+                    </div>
+                    <div class="details-card">
+                        <span class="details-card-label">Captured At</span>
+                        <div id="detailsTime" class="details-card-value"></div>
+                    </div>
+                </div>
+
+                <div class="details-section">
+                    <span class="details-section-label">Request Headers</span>
+                    <pre id="detailsRequestHeaders" class="details-json"></pre>
+                </div>
+
+                <div class="details-section">
+                    <span class="details-section-label">Response Headers</span>
+                    <pre id="detailsResponseHeaders" class="details-json"></pre>
+                </div>
+
+                <div class="details-section">
+                    <span class="details-section-label">Request Payload</span>
+                    <pre id="detailsRequestBody" class="details-json"></pre>
+                </div>
+
+                <div class="details-section">
+                    <span class="details-section-label">Response Payload (Preview)</span>
+                    <pre id="detailsResponseBody" class="details-json"></pre>
+                </div>
+
+                <div class="details-section">
+                    <span class="details-section-label">Full Event JSON</span>
+                    <pre id="detailsJson" class="details-json"></pre>
+                </div>
+            </div>
+        </div>
+
+        <div class="table-wrap">
+            <table>
+                <thead>
+                    <tr>
+                        <th>Time</th>
+                        <th>Method</th>
+                        <th>Status</th>
+                        <th>Type</th>
+                        <th>Duration</th>
+                        <th>Match</th>
+                        <th>URL</th>
+                    </tr>
+                </thead>
+                <tbody id="rows"></tbody>
+            </table>
+            <div id="emptyState" class="empty" style="display:none">No matching requests.</div>
+        </div>
+    </section>
+
+    <script src="popup.js"></script>
+</body>
+
+</html>

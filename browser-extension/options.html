@@ -1,0 +1,175 @@
+<!doctype html>
+<html lang="en">
+
+<head>
+    <meta charset="utf-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1" />
+    <title>Web Translator Settings</title>
+    <style>
+        :root {
+            --bg: #f7f6f3;
+            --card: #ffffff;
+            --ink: #1f2a37;
+            --muted: #6b7280;
+            --accent: #0455bf;
+            --border: #d9dee8;
+        }
+
+        * {
+            box-sizing: border-box;
+        }
+
+        body {
+            margin: 0;
+            font-family: "Segoe UI", Tahoma, sans-serif;
+            background: radial-gradient(circle at 0 0, #e9f0fb 0%, var(--bg) 42%);
+            color: var(--ink);
+        }
+
+        .wrap {
+            max-width: 780px;
+            margin: 32px auto;
+            padding: 0 16px 40px;
+        }
+
+        .panel {
+            background: var(--card);
+            border: 1px solid var(--border);
+            border-radius: 14px;
+            padding: 20px;
+            box-shadow: 0 10px 30px rgba(4, 85, 191, 0.08);
+        }
+
+        h1 {
+            margin: 0 0 6px;
+            font-size: 1.35rem;
+        }
+
+        p {
+            margin: 0 0 18px;
+            color: var(--muted);
+        }
+
+        label {
+            display: block;
+            margin-bottom: 4px;
+            font-weight: 600;
+        }
+
+        .field {
+            margin-bottom: 14px;
+        }
+
+        input,
+        select {
+            width: 100%;
+            padding: 10px 12px;
+            border-radius: 10px;
+            border: 1px solid var(--border);
+            font-size: 14px;
+        }
+
+        .grid {
+            display: grid;
+            grid-template-columns: 1fr 1fr;
+            gap: 12px;
+        }
+
+        .actions {
+            display: flex;
+            gap: 10px;
+            align-items: center;
+        }
+
+        button {
+            border: 0;
+            border-radius: 10px;
+            background: var(--accent);
+            color: #fff;
+            padding: 10px 14px;
+            font-weight: 600;
+            cursor: pointer;
+        }
+
+        #status {
+            color: #0b7a37;
+            font-weight: 600;
+        }
+
+        @media (max-width: 760px) {
+            .grid {
+                grid-template-columns: 1fr;
+            }
+        }
+    </style>
+</head>
+
+<body>
+    <main class="wrap">
+        <section class="panel">
+            <h1>Web Translator Settings</h1>
+            <p>Configure translation provider and credentials. This extension translates web page text to English.
+            </p>
+
+            <div class="field">
+                <label for="provider">Provider</label>
+                <select id="provider">
+                    <option value="googlefree">Google Free (no key)</option>
+                    <option value="libretranslate">LibreTranslate (may require key)</option>
+                    <option value="mock">Mock (no real translation)</option>
+                    <option value="azure">Azure Translator</option>
+                </select>
+            </div>
+
+            <div class="field">
+                <label for="batchSize">Batch Size</label>
+                <input id="batchSize" type="number" min="1" max="100" />
+            </div>
+
+            <div class="field">
+                <label for="autoTranslateOnLoad">Auto Translate on Page Load</label>
+                <select id="autoTranslateOnLoad">
+                    <option value="true">Enabled</option>
+                    <option value="false">Disabled</option>
+                </select>
+            </div>
+
+            <h2>Azure Translator</h2>
+            <div class="grid">
+                <div class="field">
+                    <label for="azureEndpoint">Endpoint</label>
+                    <input id="azureEndpoint" type="text" placeholder="https://api.cognitive.microsofttranslator.com" />
+                </div>
+                <div class="field">
+                    <label for="azureRegion">Region</label>
+                    <input id="azureRegion" type="text" placeholder="eastus" />
+                </div>
+            </div>
+            <div class="field">
+                <label for="azureKey">Subscription Key</label>
+                <input id="azureKey" type="password" />
+            </div>
+
+            <h2>LibreTranslate</h2>
+            <div class="grid">
+                <div class="field">
+                    <label for="libreApiUrl">API URL</label>
+                    <input id="libreApiUrl" type="text" placeholder="https://libretranslate.de/translate" />
+                </div>
+                <div class="field">
+                    <label for="libreApiKey">API Key</label>
+                    <input id="libreApiKey" type="password" />
+                </div>
+            </div>
+
+            <div class="actions">
+                <button id="saveBtn" type="button">Save Settings</button>
+                <span id="status"></span>
+            </div>
+        </section>
+    </main>
+
+    <script src="options.js"></script>
+</body>
+
+</html>

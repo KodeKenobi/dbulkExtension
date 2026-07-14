@@ -1,0 +1,76 @@
+<!doctype html>
+<html lang="en">
+
+<head>
+    <meta charset="utf-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1" />
+    <title>Page Translator Test</title>
+    <style>
+        body {
+            font-family: Arial, sans-serif;
+            max-width: 800px;
+            margin: 50px auto;
+            padding: 20px;
+            background: #f9f9f9;
+        }
+
+        h1 {
+            color: #333;
+        }
+
+        p {
+            line-height: 1.6;
+            color: #555;
+        }
+
+        .section {
+            background: white;
+            padding: 15px;
+            margin: 15px 0;
+            border-left: 4px solid #0455bf;
+        }
+    </style>
+</head>
+
+<body>
+    <h1>Page Translator Test Page</h1>
+
+    <div class="section">
+        <h2>Test Instructions</h2>
+        <p>
+            This is a test page to verify the Page Translator extension is working correctly.
+        </p>
+        <ol>
+            <li>Click the Page Translator extension icon in your browser toolbar</li>
+            <li>Click "Translate This Page"</li>
+            <li>Wait a moment for translation to occur</li>
+            <li>Check if the text below has been translated to English</li>
+            <li>Open F12 (Developer Tools) Console to see debug messages</li>
+        </ol>
+    </div>
+
+    <div class="section">
+        <h2>Sample French Text</h2>
+        <p>Bonjour, ceci est un texte de test pour la traduction. Nous allons vérifier si l'extension fonctionne
+            correctement sur cette page d'essai.</p>
+    </div>
+
+    <div class="section">
+        <h2>Sample Spanish Text</h2>
+        <p>Hola, esto es un texto de prueba para la traducción. Vamos a verificar si la extensión funciona correctamente
+            en esta página de prueba.</p>
+    </div>
+
+    <div class="section">
+        <h2>Sample German Text</h2>
+        <p>Hallo, dies ist ein Testtext zur Übersetzung. Wir werden überprüfen, ob die Erweiterung auf dieser Testseite
+            ordnungsgemäß funktioniert.</p>
+    </div>
+
+    <script>
+        console.log("[Test Page] Loaded - Page Translator should inject on this page");
+        console.log("[Test Page] Open the extension popup and click Translate This Page");
+    </script>
+</body>
+
+</html>

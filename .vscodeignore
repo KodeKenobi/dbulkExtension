@@ -1,0 +1,8 @@
+.vscode/**
+.vscode-test/**
+out/test/**
+src/**
+.gitignore
+README.dev.md
+**/*.map
+**/*.ts

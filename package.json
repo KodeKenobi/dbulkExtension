@@ -1,0 +1,69 @@
+{
+  "name": "page-translator-english",
+  "displayName": "Page Translator to English",
+  "description": "Translate all text in the active document to English.",
+  "version": "0.0.1",
+  "publisher": "local",
+  "engines": {
+    "vscode": "^1.90.0"
+  },
+  "categories": [
+    "Other"
+  ],
+  "main": "./out/extension.js",
+  "contributes": {
+    "commands": [
+      {
+        "command": "pageTranslator.translateToEnglish",
+        "title": "Page Translator: Translate Active Page to English"
+      }
+    ],
+    "configuration": {
+      "title": "Page Translator",
+      "properties": {
+        "pageTranslator.provider": {
+          "type": "string",
+          "default": "mock",
+          "enum": [
+            "mock",
+            "libretranslate"
+          ],
+          "description": "Translation provider. Use 'mock' for local testing, or 'libretranslate' for real translation."
+        },
+        "pageTranslator.apiUrl": {
+          "type": "string",
+          "default": "https://libretranslate.de/translate",
+          "description": "HTTP endpoint for translation API."
+        },
+        "pageTranslator.apiKey": {
+          "type": "string",
+          "default": "",
+          "markdownDescription": "Optional API key for the translation provider."
+        },
+        "pageTranslator.batchSize": {
+          "type": "number",
+          "default": 20,
+          "minimum": 1,
+          "maximum": 100,
+          "description": "How many lines to translate per request."
+        },
+        "pageTranslator.skipEmptyLines": {
+          "type": "boolean",
+          "default": true,
+          "description": "Skip empty lines during translation."
+        }
+      }
+    }
+  },
+  "scripts": {
+    "compile": "tsc -p ./",
+    "watch": "tsc -watch -p ./",
+    "package": "npm run compile",
+    "lint": "echo \"No linter configured\""
+  },
+  "devDependencies": {
+    "@types/node": "^20.16.5",
+    "@types/vscode": "^1.90.0",
+    "typescript": "^5.6.2"
+  }
+}
