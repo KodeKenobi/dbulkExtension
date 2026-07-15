@@ -1,10 +1,10 @@
 {
   "manifest_version": 3,
-  "name": "Web Page Translator to English",
+  "name": "Endpointly",
   "version": "1.0.0",
-  "description": "Translates visible text on web pages to English.",
+  "description": "Endpointly - inspect API requests, trace flows, and review console logs.",
   "action": {
-    "default_title": "Translate This Page",
+    "default_title": "Endpointly",
     "default_popup": "popup.html"
   },
   "permissions": ["storage", "tabs", "webRequest", "windows"],
@@ -13,6 +13,12 @@
     "service_worker": "background.js"
   },
   "content_scripts": [
+    {
+      "matches": ["https://*/*", "http://*/*"],
+      "js": ["network-probe-main.js"],
+      "run_at": "document_start",
+      "world": "MAIN"
+    },
     {
       "matches": ["https://*/*", "http://*/*"],
       "js": ["content.js"],

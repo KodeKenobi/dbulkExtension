@@ -4,7 +4,7 @@
 <head>
     <meta charset="utf-8" />
     <meta name="viewport" content="width=device-width, initial-scale=1" />
-    <title>CRM API Debugger</title>
+    <title>Endpointly</title>
     <style>
         * {
             box-sizing: border-box;
@@ -161,6 +161,21 @@
             border: 1px solid #d9dee8;
             border-radius: 8px;
             margin-top: 8px;
+        }
+
+        .group-sort-wrap {
+            margin-top: 8px;
+            display: flex;
+            justify-content: flex-end;
+        }
+
+        .group-sort-wrap select {
+            border: 1px solid #c9d2e1;
+            border-radius: 6px;
+            font-size: 11px;
+            padding: 4px 8px;
+            background: #fff;
+            color: #1f2a37;
         }
 
         .focus-wrap {
@@ -441,30 +456,343 @@
         body.detached #autoRefreshIndicator {
             display: inline;
         }
+
+        /* ── Flow Trace Tab ── */
+        .tab-btn {
+            padding: 4px 10px;
+            border: 1px solid #c9d2e1;
+            border-radius: 6px;
+            background: #fff;
+            color: #1f2a37;
+            font-size: 12px;
+            cursor: pointer;
+            font-weight: 600;
+        }
+
+        .tab-btn.tab-active {
+            background: #0455bf;
+            color: #fff;
+            border-color: #0455bf;
+        }
+
+        .flow-session {
+            border: 1px solid #d9dee8;
+            border-radius: 8px;
+            margin-top: 8px;
+            overflow: hidden;
+        }
+
+        .flow-session-head {
+            display: flex;
+            align-items: center;
+            gap: 8px;
+            padding: 7px 10px;
+            background: #eef3fb;
+            cursor: pointer;
+            font-size: 12px;
+            font-weight: 600;
+            user-select: none;
+        }
+
+        .flow-session-head:hover {
+            background: #dce8fc;
+        }
+
+        .flow-badge-fail {
+            background: #b91c1c;
+            color: #fff;
+            border-radius: 999px;
+            padding: 2px 7px;
+            font-size: 10px;
+        }
+
+        .flow-badge-ok {
+            background: #0b7a37;
+            color: #fff;
+            border-radius: 999px;
+            padding: 2px 7px;
+            font-size: 10px;
+        }
+
+        .flow-session-steps {
+            display: none;
+        }
+
+        .flow-session-steps.open {
+            display: block;
+        }
+
+        .flow-step {
+            display: grid;
+            grid-template-columns: 60px 54px 55px 72px 1fr;
+            gap: 6px;
+            align-items: center;
+            padding: 5px 10px;
+            border-top: 1px solid #eef1f6;
+            font-size: 11px;
+            cursor: pointer;
+        }
+
+        .flow-step:hover {
+            background: #f5f8ff;
+        }
+
+        .flow-step.flow-step-error {
+            background: #fff5f5;
+        }
+
+        .flow-step.flow-step-error:hover {
+            background: #fee2e2;
+        }
+
+        .flow-step.flow-step-selected {
+            background: #deebff;
+        }
+
+        .flow-step.flow-step-selected.flow-step-error {
+            background: #fee2e2;
+        }
+
+        .flow-step-error-badge {
+            display: inline-block;
+            background: #b91c1c;
+            color: #fff;
+            border-radius: 999px;
+            padding: 0 4px;
+            font-size: 9px;
+            margin-left: 3px;
+            vertical-align: middle;
+        }
+
+        .flow-step-detail {
+            padding: 8px 10px;
+            background: #f9fbff;
+            border-top: 1px solid #e5e9f2;
+            font-size: 11px;
+        }
+
+        .flow-detail-label {
+            font-size: 10px;
+            font-weight: 700;
+            color: #64748b;
+            text-transform: uppercase;
+            letter-spacing: 0.04em;
+            margin-bottom: 2px;
+        }
+
+        .flow-detail-pre {
+            margin: 0;
+            max-height: 120px;
+            overflow: auto;
+            white-space: pre-wrap;
+            word-break: break-word;
+            background: #fff;
+            border: 1px solid #e5e9f2;
+            border-radius: 4px;
+            padding: 4px;
+            font-size: 10px;
+            font-family: Consolas, Monaco, monospace;
+        }
+
+        .flow-open-btn {
+            margin-top: 6px;
+            border: 1px solid #c9d2e1;
+            border-radius: 6px;
+            padding: 3px 8px;
+            background: #fff;
+            color: #0455bf;
+            cursor: pointer;
+            font-size: 11px;
+            font-weight: 600;
+        }
+
+        .flow-open-btn:hover {
+            background: #eef3fb;
+        }
+
+        .flow-delta {
+            border: 1px solid #f59e0b;
+            border-radius: 8px;
+            margin-top: 8px;
+            background: #fffbeb;
+            padding: 8px;
+        }
+
+        .flow-delta-title {
+            font-size: 11px;
+            font-weight: 700;
+            color: #92400e;
+            margin-bottom: 6px;
+        }
+
+        .flow-delta-field {
+            display: flex;
+            align-items: center;
+            gap: 8px;
+            font-size: 11px;
+            padding: 3px 0;
+            border-top: 1px solid #fde68a;
+        }
+
+        .flow-delta-field:first-of-type {
+            border-top: none;
+        }
+
+        .flow-delta-missing {
+            color: #b91c1c;
+            font-weight: 700;
+            white-space: nowrap;
+        }
+
+        .flow-delta-present {
+            color: #0b7a37;
+            font-weight: 700;
+            white-space: nowrap;
+        }
+
+        .console-toolbar {
+            display: flex;
+            align-items: center;
+            gap: 8px;
+            margin-top: 8px;
+        }
+
+        .console-toolbar button {
+            border: 1px solid #c9d2e1;
+            border-radius: 6px;
+            padding: 4px 10px;
+            background: #fff;
+            color: #1f2a37;
+            font-size: 12px;
+            cursor: pointer;
+            font-weight: 600;
+        }
+
+        .console-toolbar .danger {
+            background: #b91c1c;
+            color: #fff;
+            border-color: #b91c1c;
+        }
+
+        .console-wrap {
+            max-height: 420px;
+            overflow: auto;
+            border: 1px solid #d9dee8;
+            border-radius: 8px;
+            margin-top: 8px;
+            background: #fff;
+        }
+
+        .console-level {
+            text-transform: uppercase;
+            font-size: 10px;
+            font-weight: 700;
+            letter-spacing: 0.04em;
+        }
+
+        .console-level-debug,
+        .console-level-log,
+        .console-level-info {
+            color: #0a4f9e;
+        }
+
+        .console-level-warn {
+            color: #b45309;
+        }
+
+        .console-level-error {
+            color: #b91c1c;
+        }
+
+        .console-message {
+            max-width: 320px;
+            word-break: break-word;
+            white-space: pre-wrap;
+            font-family: Consolas, Monaco, monospace;
+            font-size: 11px;
+        }
+
+        .console-location {
+            max-width: 180px;
+            overflow: hidden;
+            text-overflow: ellipsis;
+            white-space: nowrap;
+            color: #6b7280;
+            font-size: 10px;
+        }
+
+        .trace-wrap {
+            margin-top: 8px;
+            border: 1px solid #d9dee8;
+            border-radius: 8px;
+            background: #f8fbff;
+            padding: 8px;
+        }
+
+        .trace-toolbar {
+            display: grid;
+            grid-template-columns: 1.3fr auto auto 1fr;
+            gap: 8px;
+            align-items: center;
+        }
+
+        .trace-toolbar input,
+        .trace-toolbar select,
+        .trace-toolbar button {
+            width: 100%;
+            padding: 6px 8px;
+            border: 1px solid #c9d2e1;
+            border-radius: 6px;
+            font-size: 11px;
+            background: #fff;
+        }
+
+        .trace-toolbar button {
+            cursor: pointer;
+            font-weight: 600;
+            color: #fff;
+            border: none;
+            background: #0455bf;
+        }
+
+        .trace-toolbar button.secondary {
+            background: #5b6472;
+        }
+
+        .trace-meta {
+            margin-top: 6px;
+            font-size: 11px;
+            color: #475569;
+        }
     </style>
 </head>
 
 <body>
     <section class="panel">
         <div class="title">
-            <h1>Web Translator</h1>
+            <h1>Endpointly</h1>
         </div>
         <div class="toolbar">
-            <button id="translateBtn">Translate This Page</button>
-            <button id="settingsBtn" class="secondary">Settings</button>
+            <button id="translateBtn">Translate Page</button>
             <div></div>
             <div></div>
         </div>
         <div id="translateStatus" class="meta"></div>
     </section>
 
-    <section class="panel">
+    <div id="mainTabBar" style="display:flex;gap:6px;margin-bottom:6px;">
+        <button id="tabDebuggerBtn" class="tab-btn tab-active" type="button">Debugger</button>
+        <button id="tabFlowTraceBtn" class="tab-btn" type="button">Flow Trace</button>
+        <button id="tabConsoleLogsBtn" class="tab-btn" type="button">Console Logs</button>
+    </div>
+
+    <section id="debuggerSection" class="panel">
         <div class="title">
-            <h1>CRM API Debugger</h1>
+            <h1>Endpointly</h1>
             <span style="display:flex;align-items:center;gap:8px;">
                 <span id="tabHost" class="meta"></span>
                 <span id="autoRefreshIndicator">&#x21BB; live</span>
-                <button class="detach-btn" id="detachBtn" title="Open in separate window">&#x2197; Pop out</button>
+                <button class="detach-btn" id="detachBtn" title="Open in separate window">&#x2197; Float Window</button>
             </span>
         </div>
 
@@ -472,9 +800,18 @@
             <select id="statusPreset">
                 <option value="all" selected>All</option>
                 <option value="errors">Errors</option>
+                <option value="network">Network Errors</option>
+                <option value="2xx">2xx</option>
+                <option value="3xx">3xx</option>
                 <option value="4xx">4xx</option>
                 <option value="5xx">5xx</option>
                 <option value="4xx5xx">4xx + 5xx</option>
+                <option value="401">401 Unauthorized</option>
+                <option value="403">403 Forbidden</option>
+                <option value="404">404 Not Found</option>
+                <option value="409">409 Conflict</option>
+                <option value="422">422 Unprocessable</option>
+                <option value="429">429 Rate Limited</option>
             </select>
 
             <select id="methodFilter">
@@ -504,7 +841,6 @@
             <button id="telemetryPresetBtn" class="secondary">Hide Telemetry</button>
             <button id="businessTrafficBtn" class="success">Business Traffic Only</button>
             <button id="clearBtn" class="danger">Clear</button>
-            <button id="settingsBtnApi" class="secondary">Settings</button>
         </div>
 
         <div class="toolbar-quick">
@@ -514,6 +850,18 @@
             <button id="exportJsonBtn">Export JSON</button>
             <button id="exportCsvBtn">Export CSV</button>
             <button id="clearBusinessBtn" class="secondary">Show All</button>
+        </div>
+
+        <div class="trace-wrap">
+            <div class="trace-toolbar">
+                <input id="traceLabelInput" type="text" placeholder="Trace label (example: Save Opportunity)" />
+                <button id="traceStartBtn" type="button">Start Trace</button>
+                <button id="traceStopBtn" type="button" class="secondary">Stop Trace</button>
+                <select id="traceWindowFilter">
+                    <option value="">All Requests</option>
+                </select>
+            </div>
+            <div id="traceStateText" class="trace-meta">Trace: inactive</div>
         </div>
 
         <div id="summary" class="meta"></div>
@@ -528,6 +876,14 @@
             <button id="clearFocusBtn" type="button">Clear Focus</button>
             <div id="pinnedWrap" class="pin-wrap"></div>
             <div class="meta">Tip: focusing an endpoint clears search and status filters so matches are visible.</div>
+        </div>
+
+        <div class="group-sort-wrap">
+            <select id="groupSort">
+                <option value="failures">Sort: Most Failures</option>
+                <option value="failRate">Sort: Highest Fail Rate</option>
+                <option value="slowest">Sort: Slowest Avg</option>
+            </select>
         </div>
 
         <div class="group-wrap">
@@ -548,7 +904,7 @@
         </div>
     </section>
 
-    <section class="panel">
+    <section id="debuggerTableSection" class="panel">
         <div id="detailsPanel" class="details-panel" style="display:none;">
             <div class="details-head">
                 <span id="detailsTitle" class="details-title">Request details</span>
@@ -628,6 +984,40 @@
                 <tbody id="rows"></tbody>
             </table>
             <div id="emptyState" class="empty" style="display:none">No matching requests.</div>
+        </div>
+    </section>
+
+    <section id="flowTraceSection" class="panel" style="display:none;">
+        <div class="title">
+            <h1>Flow Trace</h1>
+            <button id="refreshFlowBtn" type="button" style="padding:4px 12px;border:1px solid #c9d2e1;border-radius:6px;background:#fff;font-size:12px;cursor:pointer;font-weight:600;">&#x21BB; Refresh</button>
+        </div>
+        <div id="flowSummary" class="meta" style="margin-top:8px;"></div>
+        <div id="flowSessionsList" style="margin-top:6px;"></div>
+    </section>
+
+    <section id="consoleLogsSection" class="panel" style="display:none;">
+        <div class="title">
+            <h1>Console Logs</h1>
+        </div>
+        <div id="consoleSummary" class="meta" style="margin-top:8px;"></div>
+        <div class="console-toolbar">
+            <button id="refreshConsoleBtn" type="button">Refresh</button>
+            <button id="clearConsoleBtn" type="button" class="danger">Clear Logs</button>
+        </div>
+        <div class="console-wrap">
+            <table>
+                <thead>
+                    <tr>
+                        <th>Time</th>
+                        <th>Level</th>
+                        <th>Message</th>
+                        <th>Page</th>
+                    </tr>
+                </thead>
+                <tbody id="consoleRows"></tbody>
+            </table>
+            <div id="consoleEmptyState" class="empty" style="display:none">No console logs captured yet.</div>
         </div>
     </section>
 

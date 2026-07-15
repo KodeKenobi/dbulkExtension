@@ -24,27 +24,27 @@ let lastCooldownLogAt = 0;
 const MAX_PROVIDER_FAILURES_BEFORE_COOLDOWN = 3;
 const PROVIDER_COOLDOWN_MS = 30000;
 
-console.log("[Web Translator] Content script loaded on:", window.location.href);
+console.log("[Endpointly] Content script loaded on:", window.location.href);
 
 chrome.runtime.onMessage.addListener((message, sender, sendResponse) => {
-  console.log("[Web Translator] Received message:", message?.type);
+  console.log("[Endpointly] Received message:", message?.type);
   if (message?.type === "translate-now") {
     void translateDocument()
       .then((result) => {
         if (result?.status === "translated") {
           console.log(
-            `[Web Translator] Translation completed. Applied to ${result.applied} items.`,
+            `[Endpointly] Translation completed. Applied to ${result.applied} items.`,
           );
         } else {
           console.warn(
-            "[Web Translator] Translation finished with no changes:",
+            "[Endpointly] Translation finished with no changes:",
             result?.message,
           );
         }
         sendResponse({ ok: true, ...result });
       })
       .catch((error) => {
-        console.error("[Web Translator] Translation error:", error);
+        console.error("[Endpointly] Translation error:", error);
         sendResponse({ ok: false, error: String(error?.message || error) });
       });
     return true;
@@ -62,7 +62,7 @@ async function init() {
     });
     if (!settingsResp?.ok) {
       console.warn(
-        "[Web Translator] Failed to get settings, starting mutation observer anyway",
+        "[Endpointly] Failed to get settings, starting mutation observer anyway",
       );
       startMutationObserver();
       return;
@@ -78,263 +78,58 @@ async function init() {
       observerStarted = true;
     }
   } catch (error) {
-    console.error("[Web Translator] Init error:", error);
-    console.log("[Web Translator] Starting mutation observer as fallback");
+    if (isContextInvalidatedError(error)) {
+      disableTranslation("Extension context invalidated");
+      return;
+    }
+    console.error("[Endpointly] Init error:", error);
+    console.log("[Endpointly] Starting mutation observer as fallback");
     startMutationObserver();
   }
 }
 
 function installNetworkProbe() {
-  if (window.__crmApiProbeBridgeInstalled) {
+  if (window.__endpointlyProbeBridgeInstalled) {
     return;
   }
-  window.__crmApiProbeBridgeInstalled = true;
+  window.__endpointlyProbeBridgeInstalled = true;
 
   window.addEventListener("message", (event) => {
     if (event.source !== window) {
       return;
     }
     const payload = event.data;
-    if (!payload || payload.source !== "crm-api-probe") {
+    if (!payload || payload.source !== "endpointly-probe") {
       return;
     }
 
-    void chrome.runtime.sendMessage({
-      type: "api:page-network-event",
-      event: payload.event,
-    });
+    const eventPayload = payload.event || {};
+    const messageType =
+      eventPayload.kind === "console"
+        ? "api:page-console-log"
+        : "api:page-network-event";
+
+    void chrome.runtime
+      .sendMessage({
+        type: messageType,
+        event: eventPayload,
+      })
+      .catch((error) => {
+        if (isContextInvalidatedError(error)) {
+          disableTranslation("Extension context invalidated");
+          return;
+        }
+        console.warn(
+          "[Endpointly] Failed to forward probe event:",
+          error,
+        );
+      });
   });
 
-  const script = document.createElement("script");
-  script.textContent = `(${networkProbeMain.toString()})();`;
-  (document.documentElement || document.head || document.body).appendChild(
-    script,
-  );
-  script.remove();
 }
 
-function networkProbeMain() {
-  if (window.__crmApiProbeInstalled) {
-    return;
-  }
-  window.__crmApiProbeInstalled = true;
-
-  const MAX_PREVIEW = 50000;
-
-  function toAbsoluteUrl(rawUrl) {
-    const text = String(rawUrl || "").trim();
-    if (!text) {
-      return "";
-    }
-
-    try {
-      return new URL(text, window.location.href).href;
-    } catch {
-      return text;
-    }
-  }
-
-  function toPreviewText(value) {
-    if (value === null || value === undefined) {
-      return "";
-    }
-    if (typeof value === "string") {
-      return value.slice(0, MAX_PREVIEW);
-    }
-    try {
-      return JSON.stringify(value).slice(0, MAX_PREVIEW);
-    } catch {
-      return String(value).slice(0, MAX_PREVIEW);
-    }
-  }
-
-  function normalizeHeaders(headersLike) {
-    const out = {};
-    try {
-      if (!headersLike) {
-        return out;
-      }
-      if (typeof headersLike.forEach === "function") {
-        headersLike.forEach((value, key) => {
-          out[String(key).toLowerCase()] = String(value);
-        });
-        return out;
-      }
-      if (Array.isArray(headersLike)) {
-        for (const pair of headersLike) {
-          if (!Array.isArray(pair) || pair.length < 2) {
-            continue;
-          }
-          out[String(pair[0]).toLowerCase()] = String(pair[1]);
-        }
-        return out;
-      }
-      for (const [key, value] of Object.entries(headersLike)) {
-        out[String(key).toLowerCase()] = String(value);
-      }
-    } catch {
-      return out;
-    }
-    return out;
-  }
-
-  function emit(event) {
-    window.postMessage(
-      {
-        source: "crm-api-probe",
-        event,
-      },
-      "*",
-    );
-  }
-
-  const originalFetch = window.fetch;
-  if (typeof originalFetch === "function") {
-    window.fetch = async function (...args) {
-      const startedAt = Date.now();
-      const input = args[0];
-      const init = args[1] || {};
-      const url = toAbsoluteUrl(
-        typeof input === "string"
-          ? input
-          : input && typeof input.url === "string"
-            ? input.url
-            : "",
-      );
-      const method = String(
-        init.method || (input && input.method) || "GET",
-      ).toUpperCase();
-      const requestHeaders = normalizeHeaders(
-        init.headers || (input && input.headers),
-      );
-      const requestBodyPreview = toPreviewText(init.body);
-
-      try {
-        const response = await originalFetch.apply(this, args);
-        const responseHeaders = normalizeHeaders(response.headers);
-        let responseBodyPreview = "";
-        try {
-          const cloned = response.clone();
-          const contentType = String(
-            response.headers.get("content-type") || "",
-          ).toLowerCase();
-          const isTextual =
-            contentType.includes("json") ||
-            contentType.includes("text") ||
-            contentType.includes("xml") ||
-            contentType.includes("javascript") ||
-            contentType.includes("x-www-form-urlencoded");
-          if (isTextual || contentType.length === 0) {
-            responseBodyPreview = (await cloned.text()).slice(0, MAX_PREVIEW);
-          }
-        } catch {
-          // ignore probe parse errors
-        }
-
-        emit({
-          timestamp: startedAt,
-          url,
-          method,
-          statusCode: Number(response.status || 0),
-          initiator: window.location.href,
-          requestHeaders,
-          responseHeaders,
-          requestBodyPreview,
-          responseBodyPreview,
-        });
-
-        return response;
-      } catch (error) {
-        emit({
-          timestamp: startedAt,
-          url,
-          method,
-          statusCode: 0,
-          initiator: window.location.href,
-          requestHeaders,
-          requestBodyPreview,
-          responseBodyPreview: toPreviewText(error && error.message),
-        });
-        throw error;
-      }
-    };
-  }
-
-  const OriginalXHR = window.XMLHttpRequest;
-  if (typeof OriginalXHR === "function") {
-    const originalOpen = OriginalXHR.prototype.open;
-    const originalSend = OriginalXHR.prototype.send;
-    const originalSetRequestHeader = OriginalXHR.prototype.setRequestHeader;
-
-    OriginalXHR.prototype.open = function (method, url, ...rest) {
-      this.__crmProbeMethod = String(method || "GET").toUpperCase();
-      this.__crmProbeUrl = toAbsoluteUrl(url);
-      this.__crmProbeStartedAt = Date.now();
-      this.__crmProbeRequestHeaders = {};
-      return originalOpen.call(this, method, url, ...rest);
-    };
-
-    OriginalXHR.prototype.setRequestHeader = function (name, value) {
-      if (!this.__crmProbeRequestHeaders) {
-        this.__crmProbeRequestHeaders = {};
-      }
-      this.__crmProbeRequestHeaders[String(name).toLowerCase()] = String(value);
-      return originalSetRequestHeader.call(this, name, value);
-    };
-
-    OriginalXHR.prototype.send = function (body) {
-      this.__crmProbeRequestBodyPreview = toPreviewText(body);
-      this.addEventListener("loadend", () => {
-        let responseBodyPreview = "";
-        try {
-          const type = String(this.responseType || "").toLowerCase();
-          if (!type || type === "text" || type === "json") {
-            responseBodyPreview = String(this.responseText || "").slice(
-              0,
-              MAX_PREVIEW,
-            );
-          }
-        } catch {
-          // ignore probe parse errors
-        }
-
-        let responseHeaders = {};
-        try {
-          const raw = String(this.getAllResponseHeaders() || "");
-          const lines = raw.split(/\r?\n/);
-          for (const line of lines) {
-            const idx = line.indexOf(":");
-            if (idx <= 0) {
-              continue;
-            }
-            const name = line.slice(0, idx).trim().toLowerCase();
-            const value = line.slice(idx + 1).trim();
-            if (!name) {
-              continue;
-            }
-            responseHeaders[name] = value;
-          }
-        } catch {
-          responseHeaders = {};
-        }
-
-        emit({
-          timestamp: Number(this.__crmProbeStartedAt || Date.now()),
-          url: String(this.__crmProbeUrl || ""),
-          method: String(this.__crmProbeMethod || "GET"),
-          statusCode: Number(this.status || 0),
-          initiator: window.location.href,
-          requestHeaders: this.__crmProbeRequestHeaders || {},
-          responseHeaders,
-          requestBodyPreview: String(this.__crmProbeRequestBodyPreview || ""),
-          responseBodyPreview,
-        });
-      });
-
-      return originalSend.call(this, body);
-    };
-  }
-}
+// networkProbeMain is now in network-probe-main.js, injected as a MAIN-world content script.
+// This avoids inline script injection and CSP violations on strict pages.
 
 async function translateDocument() {
   if (isTranslating || translationDisabled) {
@@ -352,7 +147,7 @@ async function translateDocument() {
     if (now - lastCooldownLogAt > 5000) {
       const seconds = Math.ceil((providerCooldownUntil - now) / 1000);
       console.warn(
-        `[Web Translator] Translation temporarily paused after provider failures. Retrying in ${seconds}s.`,
+        `[Endpointly] Translation temporarily paused after provider failures. Retrying in ${seconds}s.`,
       );
       lastCooldownLogAt = now;
     }
@@ -464,7 +259,7 @@ async function translateDocument() {
           response.translated.length !== batch.length
         ) {
           console.error(
-            "[Web Translator] Invalid response length from provider",
+            "[Endpointly] Invalid response length from provider",
           );
           continue;
         }
@@ -473,6 +268,14 @@ async function translateDocument() {
           translatedMap.set(batch[j], response.translated[j]);
         }
       } catch (batchError) {
+        if (isContextInvalidatedError(batchError)) {
+          disableTranslation("Extension context invalidated");
+          return {
+            status: "disabled",
+            applied: 0,
+            message: "Extension context invalidated.",
+          };
+        }
         if (!firstProviderError) {
           firstProviderError = String(
             batchError?.message || batchError || "Unknown batch error",
@@ -487,7 +290,7 @@ async function translateDocument() {
         registerProviderFailure(firstProviderError);
       }
       console.warn(
-        "[Web Translator] No translations were returned by provider.",
+        "[Endpointly] No translations were returned by provider.",
       );
       return {
         status: "provider-empty",
@@ -499,7 +302,7 @@ async function translateDocument() {
     clearProviderFailureState();
 
     console.log(
-      "[Web Translator] Applying translations to",
+      "[Endpointly] Applying translations to",
       work.length,
       "items",
     );
@@ -537,7 +340,7 @@ async function translateDocument() {
         }
       } catch (itemError) {
         console.warn(
-          "[Web Translator] Failed to apply translation to item:",
+          "[Endpointly] Failed to apply translation to item:",
           itemError,
         );
       }
@@ -545,7 +348,7 @@ async function translateDocument() {
     isApplyingTranslations = false;
 
     console.log(
-      "[Web Translator] Translation complete. Applied to",
+      "[Endpointly] Translation complete. Applied to",
       applied,
       "items",
     );
@@ -566,7 +369,7 @@ async function translateDocument() {
         message: "Extension context invalidated.",
       };
     }
-    console.error("[Web Translator] translateDocument error:", error);
+    console.error("[Endpointly] translateDocument error:", error);
     throw error;
   } finally {
     isApplyingTranslations = false;
@@ -625,18 +428,18 @@ function disableTranslation(reason) {
     clearTimeout(observerDebounceTimer);
     observerDebounceTimer = null;
   }
-  console.warn("[Web Translator] Translation disabled:", reason);
+  console.warn("[Endpointly] Translation disabled:", reason);
 }
 
 function registerProviderFailure(errorMessage) {
   consecutiveProviderFailures += 1;
-  console.error("[Web Translator] Translation provider error:", errorMessage);
+  console.error("[Endpointly] Translation provider error:", errorMessage);
 
   if (consecutiveProviderFailures >= MAX_PROVIDER_FAILURES_BEFORE_COOLDOWN) {
     providerCooldownUntil = Date.now() + PROVIDER_COOLDOWN_MS;
     lastCooldownLogAt = 0;
     console.warn(
-      `[Web Translator] Provider failed ${consecutiveProviderFailures} times. Pausing translation for ${
+      `[Endpointly] Provider failed ${consecutiveProviderFailures} times. Pausing translation for ${
         PROVIDER_COOLDOWN_MS / 1000
       }s.`,
     );

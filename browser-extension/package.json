@@ -1,7 +1,7 @@
 {
-  "name": "page-translator-english",
-  "displayName": "Page Translator to English",
-  "description": "Translate all text in the active document to English.",
+  "name": "endpointly",
+  "displayName": "Endpointly",
+  "description": "Endpointly debugging toolkit.",
   "version": "0.0.1",
   "publisher": "local",
   "engines": {
@@ -15,11 +15,11 @@
     "commands": [
       {
         "command": "pageTranslator.translateToEnglish",
-        "title": "Page Translator: Translate Active Page to English"
+        "title": "Endpointly"
       }
     ],
     "configuration": {
-      "title": "Page Translator",
+      "title": "Endpointly",
       "properties": {
         "pageTranslator.provider": {
           "type": "string",

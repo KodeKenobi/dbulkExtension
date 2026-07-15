@@ -21,6 +21,11 @@ const el = {
   exportJsonBtn: document.getElementById("exportJsonBtn"),
   exportCsvBtn: document.getElementById("exportCsvBtn"),
   clearBtn: document.getElementById("clearBtn"),
+  traceLabelInput: document.getElementById("traceLabelInput"),
+  traceStartBtn: document.getElementById("traceStartBtn"),
+  traceStopBtn: document.getElementById("traceStopBtn"),
+  traceWindowFilter: document.getElementById("traceWindowFilter"),
+  traceStateText: document.getElementById("traceStateText"),
   settingsBtn: document.getElementById("settingsBtn"),
   settingsBtnApi: document.getElementById("settingsBtnApi"),
   summary: document.getElementById("summary"),
@@ -32,6 +37,7 @@ const el = {
   pinnedWrap: document.getElementById("pinnedWrap"),
   groupRows: document.getElementById("groupRows"),
   groupEmptyState: document.getElementById("groupEmptyState"),
+  groupSort: document.getElementById("groupSort"),
   rows: document.getElementById("rows"),
   emptyState: document.getElementById("emptyState"),
   detailsPanel: document.getElementById("detailsPanel"),
@@ -49,6 +55,21 @@ const el = {
   detailsJson: document.getElementById("detailsJson"),
   copyDetailsBtn: document.getElementById("copyDetailsBtn"),
   closeDetailsBtn: document.getElementById("closeDetailsBtn"),
+  tabDebuggerBtn: document.getElementById("tabDebuggerBtn"),
+  tabFlowTraceBtn: document.getElementById("tabFlowTraceBtn"),
+  tabConsoleLogsBtn: document.getElementById("tabConsoleLogsBtn"),
+  debuggerSection: document.getElementById("debuggerSection"),
+  debuggerTableSection: document.getElementById("debuggerTableSection"),
+  flowTraceSection: document.getElementById("flowTraceSection"),
+  consoleLogsSection: document.getElementById("consoleLogsSection"),
+  flowSummary: document.getElementById("flowSummary"),
+  flowSessionsList: document.getElementById("flowSessionsList"),
+  refreshFlowBtn: document.getElementById("refreshFlowBtn"),
+  consoleSummary: document.getElementById("consoleSummary"),
+  refreshConsoleBtn: document.getElementById("refreshConsoleBtn"),
+  clearConsoleBtn: document.getElementById("clearConsoleBtn"),
+  consoleRows: document.getElementById("consoleRows"),
+  consoleEmptyState: document.getElementById("consoleEmptyState"),
 };
 
 let activeTabId = null;
@@ -56,6 +77,11 @@ let autoRefreshTimer = null;
 let lastRenderedEvents = [];
 let selectedEvent = null;
 let selectedEventId = "";
+let activeTab = "debugger";
+const expandedSessions = new Set();
+let selectedFlowStep = null;
+let traceWindows = [];
+let activeTraceId = "";
 
 // Detect if we are running as a detached standalone window.
 const IS_DETACHED =
@@ -63,7 +89,7 @@ const IS_DETACHED =
 
 if (IS_DETACHED) {
   document.body.classList.add("detached");
-  document.title = "CRM API Debugger";
+  document.title = "Endpointly";
   if (el.detachBtn) {
     el.detachBtn.style.display = "none";
   }
@@ -82,6 +108,8 @@ let state = {
     search: "",
     domainInclude: "",
     domainExclude: "",
+    groupSort: "failures",
+    traceWindowId: "",
     limit: 200,
   },
 };
@@ -119,6 +147,7 @@ async function init() {
 
   applyStateToControls();
   wireEvents();
+  await refreshTraceState();
   await refresh();
 
   if (IS_DETACHED) {
@@ -187,8 +216,12 @@ function wireEvents() {
   const openSettings = () => {
     chrome.runtime.openOptionsPage();
   };
-  el.settingsBtn.addEventListener("click", openSettings);
-  el.settingsBtnApi.addEventListener("click", openSettings);
+  if (el.settingsBtn) {
+    el.settingsBtn.addEventListener("click", openSettings);
+  }
+  if (el.settingsBtnApi) {
+    el.settingsBtnApi.addEventListener("click", openSettings);
+  }
 
   el.rows.addEventListener("click", (event) => {
     const target =
@@ -349,6 +382,47 @@ function wireEvents() {
     await refresh();
   });
 
+  if (el.traceStartBtn) {
+    el.traceStartBtn.addEventListener("click", async () => {
+      if (activeTabId === null) {
+        return;
+      }
+      const label = String(el.traceLabelInput?.value || "").trim();
+      await chrome.runtime.sendMessage({
+        type: "api:start-trace",
+        tabId: activeTabId,
+        label,
+      });
+      if (el.traceLabelInput) {
+        el.traceLabelInput.value = "";
+      }
+      await refreshTraceState();
+      await refresh();
+    });
+  }
+
+  if (el.traceStopBtn) {
+    el.traceStopBtn.addEventListener("click", async () => {
+      if (activeTabId === null) {
+        return;
+      }
+      await chrome.runtime.sendMessage({
+        type: "api:stop-trace",
+        tabId: activeTabId,
+      });
+      await refreshTraceState();
+      await refresh();
+    });
+  }
+
+  if (el.traceWindowFilter) {
+    el.traceWindowFilter.addEventListener("change", async () => {
+      state.uiState.traceWindowId = el.traceWindowFilter.value || "";
+      await saveUiState();
+      await refresh();
+    });
+  }
+
   el.xhrFetchOnlyBtn.addEventListener("click", async () => {
     state.uiState.xhrFetchOnly = !state.uiState.xhrFetchOnly;
     await saveUiState();
@@ -414,6 +488,7 @@ function wireEvents() {
     el.methodFilter,
     el.domainInclude,
     el.domainExclude,
+    el.groupSort,
     el.search,
     el.limit,
   ];
@@ -423,6 +498,88 @@ function wireEvents() {
   }
 
   el.search.addEventListener("input", debounce(onControlsChanged, 250));
+
+  el.tabDebuggerBtn.addEventListener("click", () => switchTab("debugger"));
+  el.tabFlowTraceBtn.addEventListener("click", () => switchTab("flow-trace"));
+  if (el.tabConsoleLogsBtn) {
+    el.tabConsoleLogsBtn.addEventListener("click", () =>
+      switchTab("console-logs"),
+    );
+  }
+
+  if (el.refreshFlowBtn) {
+    el.refreshFlowBtn.addEventListener("click", () => {
+      void refreshFlowTrace();
+    });
+  }
+
+  if (el.refreshConsoleBtn) {
+    el.refreshConsoleBtn.addEventListener("click", () => {
+      void refreshConsoleLogs();
+    });
+  }
+
+  if (el.clearConsoleBtn) {
+    el.clearConsoleBtn.addEventListener("click", async () => {
+      await chrome.runtime.sendMessage({
+        type: "api:clear-console-logs",
+        tabId: activeTabId,
+      });
+      await refreshConsoleLogs();
+    });
+  }
+
+  el.flowSessionsList.addEventListener("click", async (event) => {
+    const target =
+      event.target instanceof HTMLElement
+        ? event.target
+        : event.target && event.target.parentElement instanceof HTMLElement
+          ? event.target.parentElement
+          : null;
+    if (!target) {
+      return;
+    }
+
+    const toggleEl = target.closest("[data-toggle-session]");
+    if (toggleEl instanceof HTMLElement) {
+      const sessionId = toggleEl.getAttribute("data-toggle-session") || "";
+      if (expandedSessions.has(sessionId)) {
+        expandedSessions.delete(sessionId);
+        selectedFlowStep = null;
+      } else {
+        expandedSessions.add(sessionId);
+      }
+      await refreshFlowTrace();
+      return;
+    }
+
+    const stepEl = target.closest("[data-flow-step]");
+    if (stepEl instanceof HTMLElement) {
+      const sessionId = stepEl.getAttribute("data-flow-step") || "";
+      const stepIndex = Number(stepEl.getAttribute("data-step-index") || "0");
+      if (
+        selectedFlowStep?.sessionId === sessionId &&
+        selectedFlowStep?.stepIndex === stepIndex
+      ) {
+        selectedFlowStep = null;
+      } else {
+        selectedFlowStep = { sessionId, stepIndex };
+      }
+      await refreshFlowTrace();
+      return;
+    }
+
+    const openBtn = target.closest("[data-open-full-event]");
+    if (openBtn instanceof HTMLElement) {
+      const eventId = openBtn.getAttribute("data-open-full-event") || "";
+      switchTab("debugger");
+      await refresh();
+      const found = lastRenderedEvents.find((e) => e.id === eventId);
+      if (found) {
+        showDetails(found, { scrollPanel: true, scrollRow: true });
+      }
+    }
+  });
 }
 
 async function onControlsChanged() {
@@ -431,6 +588,7 @@ async function onControlsChanged() {
   state.uiState.method = el.methodFilter.value;
   state.uiState.domainInclude = el.domainInclude.value;
   state.uiState.domainExclude = el.domainExclude.value;
+  state.uiState.groupSort = el.groupSort ? el.groupSort.value : "failures";
   state.uiState.search = el.search.value;
   state.uiState.limit = Number(el.limit.value || 200);
 
@@ -450,8 +608,14 @@ function applyStateToControls() {
   el.methodFilter.value = String(state.uiState.method || "ALL");
   el.domainInclude.value = String(state.uiState.domainInclude || "");
   el.domainExclude.value = String(state.uiState.domainExclude || "");
+  if (el.groupSort) {
+    el.groupSort.value = String(state.uiState.groupSort || "failures");
+  }
   el.search.value = String(state.uiState.search || "");
   el.limit.value = String(state.uiState.limit || 200);
+  if (el.traceWindowFilter) {
+    el.traceWindowFilter.value = String(state.uiState.traceWindowId || "");
+  }
 
   updatePauseButton();
   updateXhrFetchButton();
@@ -509,6 +673,70 @@ async function refresh() {
     response.summary || { total: 0, shown: 0, failed: 0 },
   );
   renderGroups(groupsResp?.ok ? groupsResp.groups || [] : []);
+}
+
+async function refreshTraceState() {
+  if (!el.traceWindowFilter || !el.traceStateText) {
+    return;
+  }
+
+  if (activeTabId === null) {
+    traceWindows = [];
+    activeTraceId = "";
+    renderTraceControls();
+    return;
+  }
+
+  const response = await chrome.runtime.sendMessage({
+    type: "api:get-traces",
+    tabId: activeTabId,
+  });
+
+  if (!response?.ok) {
+    traceWindows = [];
+    activeTraceId = "";
+    renderTraceControls();
+    return;
+  }
+
+  traceWindows = Array.isArray(response.traces) ? response.traces : [];
+  activeTraceId = String(response.activeTraceId || "");
+
+  const selected = String(state.uiState.traceWindowId || "");
+  if (selected && !traceWindows.some((trace) => trace.id === selected)) {
+    state.uiState.traceWindowId = "";
+    await saveUiState();
+  }
+
+  renderTraceControls();
+}
+
+function renderTraceControls() {
+  if (!el.traceWindowFilter || !el.traceStateText) {
+    return;
+  }
+
+  const options = ['<option value="">All Requests</option>'];
+  for (const trace of traceWindows) {
+    const start = formatTime(trace.startAt);
+    const end = Number.isFinite(trace.endAt) ? formatTime(trace.endAt) : "live";
+    const label = String(trace.label || "Trace");
+    options.push(
+      `<option value="${escapeHtml(trace.id || "")}">${escapeHtml(`${label} (${start} - ${end})`)}</option>`,
+    );
+  }
+
+  el.traceWindowFilter.innerHTML = options.join("");
+  el.traceWindowFilter.value = String(state.uiState.traceWindowId || "");
+
+  if (!activeTraceId) {
+    el.traceStateText.textContent = "Trace: inactive";
+  } else {
+    const active = traceWindows.find((trace) => trace.id === activeTraceId);
+    const label = String(active?.label || "Trace");
+    const since = formatTime(active?.startAt);
+    el.traceStateText.textContent = `Trace: active (${label}) since ${since}`;
+  }
 }
 
 function render(events, summary) {
@@ -1089,7 +1317,13 @@ function startAutoRefresh() {
   }
   autoRefreshTimer = setInterval(async () => {
     if (!state.capturePaused) {
-      await refresh();
+      if (activeTab === "flow-trace") {
+        await refreshFlowTrace();
+      } else if (activeTab === "console-logs") {
+        await refreshConsoleLogs();
+      } else {
+        await refresh();
+      }
     }
   }, 2000);
 
@@ -1101,4 +1335,325 @@ function stopAutoRefresh() {
     clearInterval(autoRefreshTimer);
     autoRefreshTimer = null;
   }
+}
+
+// ────────────────────────────────────────────────────────────
+// Flow Trace
+// ────────────────────────────────────────────────────────────
+
+function switchTab(tab) {
+  activeTab = tab;
+  const isDebugger = tab === "debugger";
+  const isFlowTrace = tab === "flow-trace";
+  const isConsoleLogs = tab === "console-logs";
+  if (el.debuggerSection) {
+    el.debuggerSection.style.display = isDebugger ? "" : "none";
+  }
+  if (el.debuggerTableSection) {
+    el.debuggerTableSection.style.display = isDebugger ? "" : "none";
+  }
+  if (el.flowTraceSection) {
+    el.flowTraceSection.style.display = isFlowTrace ? "" : "none";
+  }
+  if (el.consoleLogsSection) {
+    el.consoleLogsSection.style.display = isConsoleLogs ? "" : "none";
+  }
+  if (el.tabDebuggerBtn) {
+    el.tabDebuggerBtn.classList.toggle("tab-active", isDebugger);
+  }
+  if (el.tabFlowTraceBtn) {
+    el.tabFlowTraceBtn.classList.toggle("tab-active", isFlowTrace);
+  }
+  if (el.tabConsoleLogsBtn) {
+    el.tabConsoleLogsBtn.classList.toggle("tab-active", isConsoleLogs);
+  }
+  if (isFlowTrace) {
+    void refreshFlowTrace();
+  }
+  if (isConsoleLogs) {
+    void refreshConsoleLogs();
+  }
+}
+
+async function refreshFlowTrace() {
+  if (activeTabId === null) {
+    el.flowSummary.textContent = "No active tab.";
+    el.flowSessionsList.innerHTML = "";
+    return;
+  }
+
+  const resp = await chrome.runtime.sendMessage({
+    type: "api:get-flow-sessions",
+    tabId: activeTabId,
+  });
+
+  if (!resp?.ok) {
+    el.flowSummary.textContent = "Failed to load sessions.";
+    el.flowSessionsList.innerHTML = "";
+    return;
+  }
+
+  renderFlowSessions(resp.sessions || []);
+}
+
+function renderFlowSessions(sessions) {
+  if (sessions.length === 0) {
+    el.flowSummary.textContent = "No flow sessions detected.";
+    el.flowSessionsList.innerHTML =
+      '<div class="empty">No sessions found. XHR/Fetch requests that contain a UUID in the URL path will be grouped here automatically.</div>';
+    return;
+  }
+
+  const plural = sessions.length !== 1 ? "s" : "";
+  el.flowSummary.textContent = `${sessions.length} session${plural} detected`;
+  el.flowSessionsList.innerHTML = sessions
+    .map((session) => renderSessionHtml(session))
+    .join("");
+}
+
+function renderSessionHtml(session) {
+  const isExpanded = expandedSessions.has(session.sessionId);
+  const hasFails = session.failedCalls > 0;
+  const badgeClass = hasFails ? "flow-badge-fail" : "flow-badge-ok";
+  const badgeText = hasFails
+    ? `${session.failedCalls} error${session.failedCalls !== 1 ? "s" : ""}`
+    : "OK";
+  const timeRange = `${formatTime(session.firstSeen)} \u2013 ${formatTime(session.lastSeen)}`;
+  const shortId = `${session.sessionId.slice(0, 8)}\u2026`;
+  const callsLabel = `${session.totalCalls} call${session.totalCalls !== 1 ? "s" : ""}`;
+  const chevron = isExpanded ? "\u25b2" : "\u25bc";
+
+  const stepsHtml = isExpanded ? renderStepsHtml(session) : "";
+
+  return `
+    <div class="flow-session" data-session-id="${escapeHtml(session.sessionId)}">
+      <div class="flow-session-head" data-toggle-session="${escapeHtml(session.sessionId)}" title="${escapeHtml(session.sessionId)}">
+        <code>${escapeHtml(shortId)}</code>
+        <span class="${badgeClass}">${badgeText}</span>
+        <span>${escapeHtml(callsLabel)}</span>
+        <span style="color:#6b7280;">${escapeHtml(timeRange)}</span>
+        <span style="margin-left:auto;">${chevron}</span>
+      </div>
+      <div class="flow-session-steps${isExpanded ? " open" : ""}">
+        ${stepsHtml}
+      </div>
+    </div>
+  `;
+}
+
+function renderStepsHtml(session) {
+  return session.steps
+    .map((event, index) => {
+      const isFail = isEventFailure(event);
+      const isSelected =
+        selectedFlowStep?.sessionId === session.sessionId &&
+        selectedFlowStep?.stepIndex === index;
+
+      const statusText = event.error ? "ERR" : String(event.statusCode || "-");
+      const statusClass = isFail ? "code-fail" : "code-ok";
+      const duration =
+        event.durationMs === null ? "-" : `${event.durationMs}ms`;
+
+      let urlPath = event.url || "";
+      try {
+        const u = new URL(event.url);
+        urlPath = u.pathname + (u.search ? u.search.slice(0, 40) : "");
+      } catch {
+        // keep original
+      }
+
+      let stepClass = "flow-step";
+      if (isFail) {
+        stepClass += " flow-step-error";
+      }
+      if (isSelected) {
+        stepClass += " flow-step-selected";
+      }
+
+      const errorBadge = isFail
+        ? `<span class="flow-step-error-badge">!</span>`
+        : "";
+
+      const detailsHtml = isSelected
+        ? renderStepDetailsHtml(session, index)
+        : "";
+
+      return `
+        <div class="${stepClass}"
+          data-flow-step="${escapeHtml(session.sessionId)}"
+          data-step-index="${index}">
+          <span>${escapeHtml(formatTime(event.timestamp))}</span>
+          <span>${escapeHtml(event.method || "-")}</span>
+          <span class="${statusClass}">${escapeHtml(statusText)}${errorBadge}</span>
+          <span>${escapeHtml(duration)}</span>
+          <span class="url" title="${escapeHtml(event.url || "")}">${escapeHtml(urlPath)}</span>
+        </div>
+        ${detailsHtml}
+      `;
+    })
+    .join("");
+}
+
+function renderStepDetailsHtml(session, stepIndex) {
+  const event = session.steps[stepIndex];
+  const prevEvent = stepIndex > 0 ? session.steps[stepIndex - 1] : null;
+
+  const reqPayload = formatPayload(
+    event.requestBodyPreview ||
+      (event.requestBody ? stringifyForSearch(event.requestBody) : null),
+  );
+  const respPreview = formatPayload(event.responseBodyPreview);
+
+  const errorLine = event.error
+    ? `<div style="color:#b91c1c;font-weight:700;margin-bottom:4px;">${escapeHtml(String(event.statusCode || ""))} ${escapeHtml(event.error)}</div>`
+    : "";
+
+  const deltaHtml =
+    isEventFailure(event) && prevEvent ? renderDeltaHtml(prevEvent, event) : "";
+
+  return `
+    <div class="flow-step-detail">
+      ${errorLine}
+      <div style="font-size:10px;color:#64748b;word-break:break-all;margin-bottom:6px;">${escapeHtml(event.url || "-")}</div>
+      <div style="display:grid;grid-template-columns:1fr 1fr;gap:8px;">
+        <div>
+          <div class="flow-detail-label">Request Payload</div>
+          <pre class="flow-detail-pre">${escapeHtml(reqPayload)}</pre>
+        </div>
+        <div>
+          <div class="flow-detail-label">Response Preview</div>
+          <pre class="flow-detail-pre">${escapeHtml(respPreview)}</pre>
+        </div>
+      </div>
+      ${deltaHtml}
+      <button type="button" class="flow-open-btn" data-open-full-event="${escapeHtml(event.id || "")}">Open in Debugger \u2197</button>
+    </div>
+  `;
+}
+
+function renderDeltaHtml(prevEvent, currentEvent) {
+  const prevRespKeys = extractJsonTopLevelKeys(prevEvent.responseBodyPreview);
+  const currReqRaw =
+    currentEvent.requestBodyPreview ||
+    stringifyForSearch(currentEvent.requestBody);
+  const currReqKeys = extractJsonTopLevelKeys(currReqRaw);
+
+  if (prevRespKeys.size === 0 && currReqKeys.size === 0) {
+    return "";
+  }
+
+  const missing = [...prevRespKeys].filter((k) => !currReqKeys.has(k));
+  const forwarded = [...prevRespKeys].filter((k) => currReqKeys.has(k));
+  const extra = [...currReqKeys].filter((k) => !prevRespKeys.has(k));
+
+  const rows = [
+    ...missing.map(
+      (k) =>
+        `<div class="flow-delta-field"><span class="flow-delta-missing">\u2717 not sent</span><code>${escapeHtml(k)}</code><span style="color:#9ca3af;font-size:10px;">in prev. response, missing from request</span></div>`,
+    ),
+    ...forwarded.map(
+      (k) =>
+        `<div class="flow-delta-field"><span class="flow-delta-present">\u2713 sent</span><code>${escapeHtml(k)}</code></div>`,
+    ),
+    ...extra.map(
+      (k) =>
+        `<div class="flow-delta-field"><span style="color:#0455bf;font-weight:700;">+ extra</span><code>${escapeHtml(k)}</code><span style="color:#9ca3af;font-size:10px;">in request, not in prev. response</span></div>`,
+    ),
+  ].join("");
+
+  if (!rows) {
+    return "";
+  }
+
+  return `
+    <div class="flow-delta">
+      <div class="flow-delta-title">&#9888; Payload Field Delta \u2014 Previous response vs. this request</div>
+      ${rows}
+    </div>
+  `;
+}
+
+function extractJsonTopLevelKeys(text) {
+  const keys = new Set();
+  if (!text) {
+    return keys;
+  }
+  try {
+    const obj = JSON.parse(text);
+    if (obj && typeof obj === "object" && !Array.isArray(obj)) {
+      for (const key of Object.keys(obj)) {
+        keys.add(key);
+      }
+    }
+  } catch {
+    // not JSON
+  }
+  return keys;
+}
+
+function isEventFailure(event) {
+  const status = Number(event.statusCode || 0);
+  return Boolean(event.error) || status >= 400;
+}
+
+async function refreshConsoleLogs() {
+  if (!el.consoleSummary || !el.consoleRows || !el.consoleEmptyState) {
+    return;
+  }
+
+  if (activeTabId === null) {
+    el.consoleSummary.textContent = "No active tab.";
+    el.consoleRows.innerHTML = "";
+    el.consoleEmptyState.style.display = "block";
+    return;
+  }
+
+  const response = await chrome.runtime.sendMessage({
+    type: "api:get-console-logs",
+    tabId: activeTabId,
+    limit: 500,
+  });
+
+  if (!response?.ok) {
+    el.consoleSummary.textContent = "Failed to load console logs.";
+    el.consoleRows.innerHTML = "";
+    el.consoleEmptyState.style.display = "block";
+    return;
+  }
+
+  renderConsoleLogs(response.logs || [], response.summary || {});
+}
+
+function renderConsoleLogs(logs, summary) {
+  if (!el.consoleSummary || !el.consoleRows || !el.consoleEmptyState) {
+    return;
+  }
+
+  const total = Number(summary.total || logs.length || 0);
+  const shown = Number(summary.shown || logs.length || 0);
+  el.consoleSummary.textContent = `Shown ${shown} of ${total} log entries`;
+
+  if (!Array.isArray(logs) || logs.length === 0) {
+    el.consoleRows.innerHTML = "";
+    el.consoleEmptyState.style.display = "block";
+    return;
+  }
+
+  el.consoleEmptyState.style.display = "none";
+  el.consoleRows.innerHTML = logs.map((entry) => consoleRowHtml(entry)).join("");
+}
+
+function consoleRowHtml(entry) {
+  const level = String(entry.level || "log").toLowerCase();
+  const message = String(entry.message || "");
+  const location = String(entry.location || "");
+
+  return `
+    <tr>
+      <td>${escapeHtml(formatTime(entry.timestamp))}</td>
+      <td><span class="console-level console-level-${escapeHtml(level)}">${escapeHtml(level)}</span></td>
+      <td class="console-message" title="${escapeHtml(message)}">${escapeHtml(message)}</td>
+      <td class="console-location" title="${escapeHtml(location)}">${escapeHtml(location)}</td>
+    </tr>
+  `;
 }

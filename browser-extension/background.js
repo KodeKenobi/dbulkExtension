@@ -1,4 +1,5 @@
 const MAX_EVENTS = 5000;
+const MAX_CONSOLE_LOGS = 2000;
 
 const DEFAULT_TRANSLATION_SETTINGS = {
   provider: "googlefree",
@@ -22,6 +23,8 @@ const DEFAULT_UI_STATE = {
   search: "",
   domainInclude: "",
   domainExclude: "",
+  groupSort: "failures",
+  traceWindowId: "",
   limit: 200,
 };
 
@@ -32,6 +35,8 @@ const requestHeadersById = new Map();
 const responseHeadersById = new Map();
 const requestBodyById = new Map();
 let apiEvents = [];
+const consoleLogsByTab = new Map();
+const traceWindowsByTab = new Map();
 let capturePaused = false;
 let uiState = { ...DEFAULT_UI_STATE };
 let persistTimer = null;
@@ -58,7 +63,7 @@ function schedulePersist() {
 chrome.runtime.onInstalled.addListener(async () => {
   await initializeState();
   await initializeTranslationSettings();
-  console.log("[CRM API Debugger] Extension installed");
+  console.log("[Endpointly] Extension installed");
 });
 
 chrome.webRequest.onBeforeRequest.addListener(
@@ -180,6 +185,13 @@ chrome.runtime.onMessage.addListener((message, sender, sendResponse) => {
     return false;
   }
 
+  if (message?.type === "api:page-console-log") {
+    const tabId = Number.isInteger(sender?.tab?.id) ? sender.tab.id : null;
+    mergePageConsoleLog(message.event || {}, tabId);
+    sendResponse({ ok: true });
+    return false;
+  }
+
   if (message?.type === "api:clear-events") {
     const tabId = Number.isInteger(message.tabId) ? message.tabId : null;
     if (tabId === null) {
@@ -189,6 +201,44 @@ chrome.runtime.onMessage.addListener((message, sender, sendResponse) => {
     }
     schedulePersist();
     sendResponse({ ok: true });
+    return false;
+  }
+
+  if (message?.type === "api:start-trace") {
+    const tabId = Number.isInteger(message.tabId) ? message.tabId : null;
+    if (tabId === null) {
+      sendResponse({ ok: false, error: "Invalid tab" });
+      return false;
+    }
+    const trace = startTraceWindow(tabId, message.label);
+    sendResponse({ ok: true, trace });
+    return false;
+  }
+
+  if (message?.type === "api:stop-trace") {
+    const tabId = Number.isInteger(message.tabId) ? message.tabId : null;
+    if (tabId === null) {
+      sendResponse({ ok: false, error: "Invalid tab" });
+      return false;
+    }
+    const trace = stopTraceWindow(tabId);
+    sendResponse({ ok: true, trace });
+    return false;
+  }
+
+  if (message?.type === "api:get-traces") {
+    const tabId = Number.isInteger(message.tabId) ? message.tabId : null;
+    if (tabId === null) {
+      sendResponse({ ok: true, traces: [], activeTraceId: "" });
+      return false;
+    }
+    const traces = getTraceWindows(tabId);
+    const activeTrace = traces.find((item) => !Number.isFinite(item.endAt));
+    sendResponse({
+      ok: true,
+      traces,
+      activeTraceId: activeTrace?.id || "",
+    });
     return false;
   }
 
@@ -225,6 +275,7 @@ chrome.runtime.onMessage.addListener((message, sender, sendResponse) => {
     const groups = buildEndpointGroups(
       filtered,
       clamp(Number(message.limit || 12), 3, 50),
+      String(filters.groupSort || "failures"),
     );
 
     sendResponse({
@@ -261,6 +312,50 @@ chrome.runtime.onMessage.addListener((message, sender, sendResponse) => {
     return false;
   }
 
+  if (message?.type === "api:get-flow-sessions") {
+    const tabId = Number.isInteger(message.tabId) ? message.tabId : null;
+    const sessions = buildFlowSessions(apiEvents, tabId);
+    sendResponse({ ok: true, sessions });
+    return false;
+  }
+
+  if (message?.type === "api:get-console-logs") {
+    const tabId = Number.isInteger(message.tabId) ? message.tabId : null;
+    const limit = clamp(Number(message.limit || 200), 20, 2000);
+    let logs = [];
+
+    if (tabId === null) {
+      for (const chunk of consoleLogsByTab.values()) {
+        logs.push(...chunk);
+      }
+      logs.sort((a, b) => Number(b.timestamp || 0) - Number(a.timestamp || 0));
+    } else {
+      logs = [...(consoleLogsByTab.get(tabId) || [])];
+    }
+
+    const sliced = logs.slice(0, limit);
+    sendResponse({
+      ok: true,
+      logs: sliced,
+      summary: {
+        total: logs.length,
+        shown: sliced.length,
+      },
+    });
+    return false;
+  }
+
+  if (message?.type === "api:clear-console-logs") {
+    const tabId = Number.isInteger(message.tabId) ? message.tabId : null;
+    if (tabId === null) {
+      consoleLogsByTab.clear();
+    } else {
+      consoleLogsByTab.delete(tabId);
+    }
+    sendResponse({ ok: true });
+    return false;
+  }
+
   return false;
 });
 
@@ -279,11 +374,11 @@ async function initializeState() {
     if (Array.isArray(stored.apiEvents) && stored.apiEvents.length > 0) {
       apiEvents = stored.apiEvents;
       console.log(
-        `[CRM API Debugger] Restored ${apiEvents.length} events from storage.`,
+        `[Endpointly] Restored ${apiEvents.length} events from storage.`,
       );
     }
   } catch (error) {
-    console.warn("[CRM API Debugger] Failed to load local state:", error);
+    console.warn("[Endpointly] Failed to load local state:", error);
   }
 }
 
@@ -302,7 +397,7 @@ async function initializeTranslationSettings() {
 
     if (Object.keys(next).length > 0) {
       await chrome.storage.sync.set(next);
-      console.log("[Web Translator] Initialized default settings");
+      console.log("[Endpointly] Initialized default settings");
     }
 
     if (
@@ -311,11 +406,11 @@ async function initializeTranslationSettings() {
     ) {
       await chrome.storage.sync.set({ provider: "googlefree" });
       console.log(
-        "[Web Translator] Switched provider to Google Free for no-key compatibility",
+        "[Endpointly] Switched provider to Google Free for no-key compatibility",
       );
     }
   } catch (error) {
-    console.error("[Web Translator] Failed to initialize settings:", error);
+    console.error("[Endpointly] Failed to initialize settings:", error);
   }
 }
 
@@ -345,7 +440,7 @@ async function handleTranslateBatch(message) {
       return await translateWithLibre(lines, merged);
     } catch (error) {
       console.warn(
-        "[Web Translator] LibreTranslate failed, falling back to Google Free:",
+        "[Endpointly] LibreTranslate failed, falling back to Google Free:",
         String(error?.message || error),
       );
       return translateWithGoogleFree(lines);
@@ -570,12 +665,21 @@ function applyFilters(events, tabId, filters) {
   const endpointFocus = String(filters.endpointFocus || "")
     .trim()
     .toLowerCase();
+  const traceWindowId = String(filters.traceWindowId || "").trim();
   const xhrFetchOnly = Boolean(filters.xhrFetchOnly);
   const businessTrafficOnly = Boolean(filters.businessTrafficOnly);
+  const traceWindow = resolveTraceWindow(tabId, traceWindowId);
 
   return events.filter((event) => {
     if (tabId !== null && event.tabId !== tabId) {
       return false;
+    }
+
+    if (traceWindow) {
+      const ts = Number(event.timestamp || 0);
+      if (ts < traceWindow.startAt || ts > traceWindow.endAt) {
+        return false;
+      }
     }
 
     if (
@@ -652,7 +756,73 @@ function applyFilters(events, tabId, filters) {
   });
 }
 
-function buildEndpointGroups(events, limit) {
+function startTraceWindow(tabId, rawLabel) {
+  const label = String(rawLabel || "").trim().slice(0, 80) || "Trace";
+  const current = getTraceWindows(tabId);
+  const now = Date.now();
+
+  for (const item of current) {
+    if (!Number.isFinite(item.endAt)) {
+      item.endAt = now;
+    }
+  }
+
+  const trace = {
+    id: `trace-${tabId}-${now}-${Math.random().toString(36).slice(2, 8)}`,
+    label,
+    startAt: now,
+    endAt: NaN,
+  };
+
+  current.unshift(trace);
+  if (current.length > 30) {
+    current.length = 30;
+  }
+  traceWindowsByTab.set(tabId, current);
+  return trace;
+}
+
+function stopTraceWindow(tabId) {
+  const current = getTraceWindows(tabId);
+  const now = Date.now();
+  let stopped = null;
+  for (const item of current) {
+    if (!Number.isFinite(item.endAt)) {
+      item.endAt = now;
+      stopped = item;
+      break;
+    }
+  }
+  traceWindowsByTab.set(tabId, current);
+  return stopped;
+}
+
+function getTraceWindows(tabId) {
+  const existing = traceWindowsByTab.get(tabId);
+  if (!Array.isArray(existing)) {
+    return [];
+  }
+  return existing;
+}
+
+function resolveTraceWindow(tabId, traceWindowId) {
+  if (tabId === null || !traceWindowId) {
+    return null;
+  }
+
+  const traces = getTraceWindows(tabId);
+  const found = traces.find((trace) => trace.id === traceWindowId);
+  if (!found) {
+    return null;
+  }
+
+  return {
+    startAt: Number(found.startAt || 0),
+    endAt: Number.isFinite(found.endAt) ? Number(found.endAt) : Date.now(),
+  };
+}
+
+function buildEndpointGroups(events, limit, sortBy) {
   const groups = new Map();
 
   for (const event of events) {
@@ -690,8 +860,7 @@ function buildEndpointGroups(events, limit) {
     groups.set(key, current);
   }
 
-  return [...groups.values()]
-    .map((group) => ({
+  const normalized = [...groups.values()].map((group) => ({
       method: group.method,
       endpoint: group.endpoint,
       total: group.total,
@@ -702,8 +871,28 @@ function buildEndpointGroups(events, limit) {
       lastError: group.lastError,
       avgDurationMs: group.avgDurationMs,
       lastSeen: group.lastSeen,
-    }))
+    }));
+
+  const mode = ["failures", "failRate", "slowest"].includes(sortBy)
+    ? sortBy
+    : "failures";
+
+  return normalized
     .sort((a, b) => {
+      if (mode === "slowest") {
+        const aAvg = Number.isFinite(a.avgDurationMs) ? a.avgDurationMs : -1;
+        const bAvg = Number.isFinite(b.avgDurationMs) ? b.avgDurationMs : -1;
+        if (bAvg !== aAvg) {
+          return bAvg - aAvg;
+        }
+      }
+
+      if (mode === "failRate") {
+        if (b.failRate !== a.failRate) {
+          return b.failRate - a.failRate;
+        }
+      }
+
       if (b.failed !== a.failed) {
         return b.failed - a.failed;
       }
@@ -713,6 +902,52 @@ function buildEndpointGroups(events, limit) {
       return b.total - a.total;
     })
     .slice(0, limit);
+}
+
+function extractSessionId(url) {
+  const match = String(url || "").match(
+    /\/([0-9a-f]{8}-[0-9a-f]{4}-[1-5][0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12})\b/i,
+  );
+  return match ? match[1].toLowerCase() : null;
+}
+
+function buildFlowSessions(events, tabId) {
+  const bySession = new Map();
+
+  for (const event of events) {
+    if (tabId !== null && event.tabId !== tabId) {
+      continue;
+    }
+    if (event.type !== "xmlhttprequest" && event.type !== "fetch") {
+      continue;
+    }
+    const sessionId = extractSessionId(event.url);
+    if (!sessionId) {
+      continue;
+    }
+    if (!bySession.has(sessionId)) {
+      bySession.set(sessionId, []);
+    }
+    bySession.get(sessionId).push(event);
+  }
+
+  const sessions = [];
+  for (const [sessionId, steps] of bySession) {
+    const sorted = [...steps].sort(
+      (a, b) => Number(a.timestamp || 0) - Number(b.timestamp || 0),
+    );
+    const failedCalls = sorted.filter((e) => isFailure(e)).length;
+    sessions.push({
+      sessionId,
+      steps: sorted,
+      totalCalls: sorted.length,
+      failedCalls,
+      firstSeen: Number(sorted[0]?.timestamp || 0),
+      lastSeen: Number(sorted[sorted.length - 1]?.timestamp || 0),
+    });
+  }
+
+  return sessions.sort((a, b) => b.lastSeen - a.lastSeen);
 }
 
 function normalizeEndpoint(url) {
@@ -779,6 +1014,18 @@ function passesStatusPreset(event, preset) {
     return failed;
   }
 
+  if (preset === "network") {
+    return Boolean(event.error) || status === 0;
+  }
+
+  if (preset === "2xx") {
+    return status >= 200 && status < 300;
+  }
+
+  if (preset === "3xx") {
+    return status >= 300 && status < 400;
+  }
+
   if (preset === "4xx") {
     return status >= 400 && status < 500;
   }
@@ -789,6 +1036,10 @@ function passesStatusPreset(event, preset) {
 
   if (preset === "4xx5xx") {
     return status >= 400;
+  }
+
+  if (["401", "403", "404", "409", "422", "429"].includes(preset)) {
+    return String(status) === preset;
   }
 
   return failed;
@@ -951,6 +1202,47 @@ function mergePageNetworkEvent(rawEvent, tabId) {
   schedulePersist();
 }
 
+function mergePageConsoleLog(rawEvent, tabId) {
+  if (tabId === null || !rawEvent || typeof rawEvent !== "object") {
+    return;
+  }
+
+  const level = sanitizeConsoleLevel(rawEvent.level);
+  const message = cleanPreviewText(rawEvent.message).slice(0, 12000);
+  if (!message) {
+    return;
+  }
+
+  const timestamp = Number.isFinite(rawEvent.timestamp)
+    ? Number(rawEvent.timestamp)
+    : Date.now();
+
+  const entry = {
+    id: `console-${tabId}-${Math.round(timestamp)}-${Math.random().toString(36).slice(2, 8)}`,
+    tabId,
+    timestamp: Math.round(timestamp),
+    time: new Date(timestamp).toISOString(),
+    level,
+    message,
+    location: cleanPreviewText(rawEvent.location).slice(0, 1000),
+  };
+
+  const existing = consoleLogsByTab.get(tabId) || [];
+  existing.unshift(entry);
+  if (existing.length > MAX_CONSOLE_LOGS) {
+    existing.length = MAX_CONSOLE_LOGS;
+  }
+  consoleLogsByTab.set(tabId, existing);
+}
+
+function sanitizeConsoleLevel(value) {
+  const level = String(value || "log").toLowerCase();
+  if (["debug", "log", "info", "warn", "error"].includes(level)) {
+    return level;
+  }
+  return "log";
+}
+
 function sanitizeHeaderObject(rawHeaders) {
   if (!rawHeaders || typeof rawHeaders !== "object") {
     return [];
@@ -1067,9 +1359,22 @@ function sanitizeUiState(raw) {
       raw.xhrFetchOnly !== undefined
         ? Boolean(raw.xhrFetchOnly)
         : DEFAULT_UI_STATE.xhrFetchOnly,
-    statusPreset: ["all", "errors", "4xx", "5xx", "4xx5xx"].includes(
-      raw.statusPreset,
-    )
+    statusPreset: [
+      "all",
+      "errors",
+      "network",
+      "2xx",
+      "3xx",
+      "4xx",
+      "5xx",
+      "4xx5xx",
+      "401",
+      "403",
+      "404",
+      "409",
+      "422",
+      "429",
+    ].includes(raw.statusPreset)
       ? raw.statusPreset
       : DEFAULT_UI_STATE.statusPreset,
     statusExact:
@@ -1104,6 +1409,13 @@ function sanitizeUiState(raw) {
       typeof raw.domainExclude === "string"
         ? raw.domainExclude
         : DEFAULT_UI_STATE.domainExclude,
+    groupSort: ["failures", "failRate", "slowest"].includes(raw.groupSort)
+      ? raw.groupSort
+      : DEFAULT_UI_STATE.groupSort,
+    traceWindowId:
+      typeof raw.traceWindowId === "string"
+        ? raw.traceWindowId.trim().slice(0, 120)
+        : DEFAULT_UI_STATE.traceWindowId,
     businessTrafficOnly:
       raw.businessTrafficOnly !== undefined
         ? Boolean(raw.businessTrafficOnly)
